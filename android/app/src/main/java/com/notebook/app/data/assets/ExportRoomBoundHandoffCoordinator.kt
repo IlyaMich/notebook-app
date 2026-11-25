@@ -90,9 +90,16 @@ internal class ExportRoomBoundHandoffCoordinator(
      * after interruption, callers must inspect the previous ID read-only.
      * Existing private/Room operation rows are never replaced, adopted or pruned.
      */
-    suspend fun prepareNew(noteId: String): Preparation {
+    suspend fun prepareNew(noteId: String): Preparation = prepare(noteId, null)
+
+    /** Future UI must supply its explicitly confirmed saved revision, not a live re-read. */
+    suspend fun prepareNewForSavedRevision(noteId: String, expectedNoteRevision: Long): Preparation =
+        prepare(noteId, expectedNoteRevision)
+
+    private suspend fun prepare(noteId: String, expectedNoteRevision: Long?): Preparation {
         currentCoroutineContext().ensureActive()
-        if (!ExportSourceBindingDigests.canonicalUuid(noteId)) {
+        if ((expectedNoteRevision?.let { it < 0L } == true) ||
+            !ExportSourceBindingDigests.canonicalUuid(noteId)) {
             return Preparation.Rejected(SnapshotRejection.INVALID_REQUEST)
         }
         val operationId = UUID.randomUUID().toString()
@@ -100,7 +107,7 @@ internal class ExportRoomBoundHandoffCoordinator(
         if (at < 0L) return Preparation.Rejected(SnapshotRejection.INVALID_REQUEST)
         try {
             val captured = stage.stage(
-                operationId, SnapshotRequest(noteId, snapshotLimits),
+                operationId, SnapshotRequest(noteId, snapshotLimits, expectedNoteRevision),
                 copyLimits, at,
             )
             if (captured is ExportRetainedPrivateCopyCoordinator.Result.Rejected) {
