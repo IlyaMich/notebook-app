@@ -37,6 +37,11 @@ internal class ExportSourceSnapshotReader(private val db: AppDatabase) {
             structure(note.id == request.noteId && validId(note.notebookId) && note.revision >= 0)
             eligible(note.deletedAtMillis == null && note.deletionBatchId == null &&
                 note.originalNotebookId == null)
+            // Compare inside the same transaction that may insert the immutable hold set.
+            val expectedRevision = request.expectedNoteRevision
+            if (expectedRevision != null && note.revision != expectedRevision) {
+                reject(SnapshotRejection.SAVED_REVISION_MISMATCH)
+            }
             val book = db.notebookDao().findById(note.notebookId)
                 ?: reject(SnapshotRejection.INELIGIBLE_NOTE)
             eligible(book.id == note.notebookId && book.deletedAtMillis == null &&
@@ -161,7 +166,8 @@ internal class ExportSourceSnapshotReader(private val db: AppDatabase) {
 
     private fun checkRequest(request: SnapshotRequest) {
         val l = request.limits
-        if (!validId(request.noteId) || l.maxPages <= 0 || l.maxElements < 0 ||
+        if ((request.expectedNoteRevision?.let { it < 0L } == true) ||
+            !validId(request.noteId) || l.maxPages <= 0 || l.maxElements < 0 ||
             l.maxDistinctAssets < 0 || l.maxAssetBytes <= 0 || l.maxTotalAssetBytes < 0 ||
             l.maxCanonicalJsonBytes <= 0 || l.maxFolderDepth < 0 ||
             l.maxJsonDepth !in 1..64) reject(SnapshotRejection.INVALID_REQUEST)

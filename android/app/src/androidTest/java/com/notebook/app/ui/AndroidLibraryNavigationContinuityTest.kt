@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -101,6 +102,31 @@ class AndroidLibraryNavigationContinuityTest {
                     )
                 }
             }
+        }
+    }
+
+    @Test
+    fun injectedRepositoryEditorDoesNotExposeProductionExportHistory() {
+        val notebook = runBlocking { repositories.notebooks.create("D2J-C isolated notebook") }
+        val note = runBlocking { repositories.noteLifecycle().createNote(notebookId = notebook.id) }
+        val revision = runBlocking { repositories.documents.load(note.id).revision }
+        setApp(width = 600.dp, height = 650.dp)
+        awaitTag("library-notebook-${notebook.id}")
+        compose.onNodeWithTag("library-notebook-${notebook.id}").performClick()
+        awaitTag("notebook-note-${note.id}")
+        compose.onNodeWithTag("notebook-note-${note.id}").performClick()
+
+        val saved = "Saved locally - revision $revision"
+        compose.waitUntil(10_000L) {
+            compose.onAllNodesWithText(saved).fetchSemanticsNodes().isNotEmpty()
+        }
+        // Positive editor observation prevents passing on a loading or wrong route.
+        compose.onNodeWithText(saved).assertExists()
+        compose.onNodeWithText("Export history", useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithText("Export attempt history", useUnmergedTree = true).assertDoesNotExist()
+        runBlocking {
+            org.junit.Assert.assertTrue(database.exportHoldAdmissionDao().listRecoveryOperations(1).isEmpty())
+            org.junit.Assert.assertEquals(revision, repositories.documents.load(note.id).revision)
         }
     }
 

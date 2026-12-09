@@ -164,6 +164,58 @@ class ExportRoomBoundHandoffCoordinatorAndroidTest {
         fun bytes(): ByteArray = stream.toByteArray()
     }
 
+    private suspend fun assertNoSavedRevisionAdmission() {
+        val sql = db.openHelper.readableDatabase
+        for (table in listOf(
+            "export_operations", "export_asset_holds", "export_source_bindings",
+            "export_external_handoff_attempts", "export_external_readback_observations",
+        )) {
+            assertEquals(table, 0, sql.query("SELECT COUNT(*) FROM $table").use {
+                check(it.moveToFirst()); it.getInt(0)
+            })
+        }
+        assertFalse(File(root, "pending-export-copies").exists())
+        assertFalse(File(root, "retained-private-export-archives").exists())
+        assertEquals("UNVERIFIED", db.assetOwnershipDao().readFailClosedGateStatus())
+    }
+
+    @Test fun matchingSavedRevisionBindsExactRevisionAndImageHold() = runBlocking {
+        val (asset, original) = attachImage()
+        val bytes = original.readBytes()
+        val result = prepared(service().prepareNewForSavedRevision(noteId, 2L))
+        assertEquals(2L, result.noteRevision)
+        assertEquals(2L, db.exportHoldAdmissionDao().findOperation(result.operationId)!!.noteRevision)
+        assertProtected(result.operationId, listOf(asset))
+        assertNull(db.exportHoldAdmissionDao().findExternalAttempt(result.operationId))
+        assertArrayEquals(bytes, original.readBytes())
+    }
+
+    @Test fun staleSavedRevisionRejectsBeforeAnyHoldOrPrivateStage() = runBlocking {
+        val (_, original) = attachImage()
+        val bytes = original.readBytes()
+        val note = db.noteDao().findById(noteId)!!
+        assertEquals(1, db.noteDao().update(note.copy(revision = 3L)))
+        assertEquals(ExportRoomBoundHandoffCoordinator.Preparation.Rejected(
+            SnapshotRejection.SAVED_REVISION_MISMATCH,
+        ), service().prepareNewForSavedRevision(noteId, 2L))
+        assertNoSavedRevisionAdmission()
+        assertArrayEquals(bytes, original.readBytes())
+    }
+
+    @Test fun futureSavedRevisionRejectsBeforeAnyHoldOrPrivateStage() = runBlocking {
+        assertEquals(ExportRoomBoundHandoffCoordinator.Preparation.Rejected(
+            SnapshotRejection.SAVED_REVISION_MISMATCH,
+        ), service().prepareNewForSavedRevision(noteId, 3L))
+        assertNoSavedRevisionAdmission()
+    }
+
+    @Test fun negativeSavedRevisionRejectsWithoutAdmission() = runBlocking {
+        assertEquals(ExportRoomBoundHandoffCoordinator.Preparation.Rejected(
+            SnapshotRejection.INVALID_REQUEST,
+        ), service().prepareNewForSavedRevision(noteId, -1L))
+        assertNoSavedRevisionAdmission()
+    }
+
     @Test fun mediaFreeNoteProducesRoomBoundPrivateArchiveWithoutProvider() = runBlocking {
         val prepared = prepared(service().prepareNew(noteId))
         assertEquals(noteId, prepared.noteId)

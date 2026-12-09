@@ -12,7 +12,12 @@ internal data class SnapshotLimits(
     val maxJsonDepth: Int,
 )
 
-internal data class SnapshotRequest(val noteId: String, val limits: SnapshotLimits)
+/** expectedNoteRevision is mandatory for future user-facing admission; null is legacy internal capture only. */
+internal data class SnapshotRequest(
+    val noteId: String,
+    val limits: SnapshotLimits,
+    val expectedNoteRevision: Long? = null,
+)
 
 internal data class SnapshotNote(
     val id: String, val notebookId: String, val title: String,
@@ -44,7 +49,7 @@ internal data class SnapshotAssetMetadata(
 )
 
 internal enum class SnapshotRejection {
-    INVALID_REQUEST, NOTE_NOT_FOUND, INELIGIBLE_NOTE, INVALID_DOCUMENT_STRUCTURE,
+    INVALID_REQUEST, SAVED_REVISION_MISMATCH, NOTE_NOT_FOUND, INELIGIBLE_NOTE, INVALID_DOCUMENT_STRUCTURE,
     UNSUPPORTED_MEDIA, OWNER_EDGE_MISMATCH, ASSET_METADATA_MISSING,
     ASSET_METADATA_INVALID, RESOURCE_LIMIT_EXCEEDED, DATABASE_READ_FAILED,
 }
